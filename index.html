@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Projetar Planta • LICITAR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<style>
+:root{
+  --azul:#0b1e39;
+  --dourado:#c9a86c;
+  --grid:#e5e7eb;
+  --bg:#ffffff;
+}
+
+body{
+  margin:0;
+  background:var(--bg);
+  font-family: Arial, sans-serif;
+  overflow:hidden;
+}
+
+header{
+  background:var(--azul);
+  color:white;
+  padding:12px 20px;
+  display:flex;
+  align-items:center;
+  gap:20px;
+  font-size:18px;
+  font-weight:bold;
+}
+
+button{
+  background:var(--dourado);
+  border:none;
+  padding:8px 14px;
+  border-radius:6px;
+  cursor:pointer;
+  font-weight:bold;
+  color:#111;
+}
+button:hover{
+  opacity:0.85;
+}
+
+#canvasArea{
+  width:100vw;
+  height:100vh;
+  background:var(--bg);
+  position:relative;
+  overflow:hidden;
+}
+
+/* GRID */
+.grid{
+  position:absolute;
+  top:0; left:0;
+  width:3000px;
+  height:3000px;
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size:50px 50px;
+}
+
+/* SVG CAMADA DE DESENHO */
+svg{
+  position:absolute;
+  top:0; left:0;
+}
+
+.measure{
+  fill:var(--azul);
+  font-size:14px;
+  font-weight:bold;
+}
+
+.wall{
+  stroke:var(--azul);
+  stroke-width:4;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  🏗 Projetar Planta
+  <button onclick="startWall()">Adicionar Parede</button>
+  <button onclick="exportPNG()">Exportar PNG</button>
+  <button onclick="saveJSON()">Salvar</button>
+  <button onclick="loadJSON()">Carregar</button>
+</header>
+
+<div id="canvasArea">
+  <div class="grid" id="grid"></div>
+
+  <svg id="svg" width="3000" height="3000"></svg>
+</div>
+
+<script>
+let scale = 50; // 1m = 50px (escala 1:50)
+let addingWall = false;
+let startX = null, startY = null;
+
+const svg = document.getElementById("svg");
+
+/* ================================
+   ZOOM
+================================ */
+let zoom = 1;
+document.addEventListener("wheel", e=>{
+  e.preventDefault();
+  zoom += (e.deltaY > 0 ? -0.1 : 0.1);
+  zoom = Math.max(0.3, Math.min(zoom, 3));
+  svg.style.transform = `scale(${zoom})`;
+  document.getElementById("grid").style.transform = `scale(${zoom})`;
+}, { passive:false });
+
+/* ================================
+   PAN
+================================ */
+let isPanning = false;
+let panStartX = 0, panStartY = 0;
+let offsetX = 0, offsetY = 0;
+
+document.addEventListener("mousedown", e=>{
+  if(e.code === "Space" || e.target === document.body){
+    isPanning = true;
+    panStartX = e.clientX - offsetX;
+    panStartY = e.clientY - offsetY;
+  }
+});
+
+document.addEventListener("mouseup", ()=> isPanning = false);
+
+document.addEventListener("mousemove", e=>{
+  if(isPanning){
+    offsetX = e.clientX - panStartX;
+    offsetY = e.clientY - panStartY;
+    svg.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${zoom})`;
+    document.getElementById("grid").style.transform =
+      `translate(${offsetX}px, ${offsetY}px) scale(${zoom})`;
+  }
+});
+
+/* ================================
+   ADICIONAR PAREDE
+================================ */
+function startWall(){
+  addingWall = true;
+  alert("Clique no ponto inicial da parede.");
+}
+
+document.addEventListener("click", e=>{
+  if(!addingWall) return;
+
+  const rect = svg.getBoundingClientRect();
+  let x = (e.clientX - rect.left - offsetX)/zoom;
+  let y = (e.clientY - rect.top - offsetY)/zoom;
+
+  if(startX === null){
+    startX = x;
+    startY = y;
+    alert("Agora clique no ponto final da parede.");
+  } else {
+    const dx = x - startX;
+    const dy = y - startY;
+    const realDist = Math.sqrt(dx*dx + dy*dy) / scale;
+
+    let medida = prompt(`Comprimento da parede (metros):\nSugestão: ${realDist.toFixed(2)} m`);
+    if(!medida){ resetWall(); return; }
+
+    let pxDist = medida * scale;
+
+    // Normaliza direção
+    let angle = Math.atan2(dy, dx);
+    let x2 = startX + Math.cos(angle)*pxDist;
+    let y2 = startY + Math.sin(angle)*pxDist;
+
+    drawWall(startX, startY, x2, y2, medida);
+
+    resetWall();
+  }
+});
+
+function resetWall(){
+  addingWall = false;
+  startX = null;
+  startY = null;
+}
+
+function drawWall(x1, y1, x2, y2, medida){
+  let line = document.createElementNS("http://www.w3.org/2000/svg","line");
+  line.setAttribute("x1", x1);
+  line.setAttribute("y1", y1);
+  line.setAttribute("x2", x2);
+  line.setAttribute("y2", y2);
+  line.setAttribute("class","wall");
+  svg.appendChild(line);
+
+  // Medida no meio
+  let midX = (x1 + x2)/2;
+  let midY = (y1 + y2)/2;
+
+  let text = document.createElementNS("http://www.w3.org/2000/svg","text");
+  text.setAttribute("x", midX);
+  text.setAttribute("y", midY - 8);
+  text.setAttribute("class","measure");
+  text.textContent = medida + " m";
+  svg.appendChild(text);
+}
+
+/* ================================
+   SALVAR / CARREGAR
+================================ */
+function saveJSON(){
+  let data = svg.innerHTML;
+  let blob = new Blob([data], {type:"text/plain"});
+  let url = URL.createObjectURL(blob);
+
+  let a = document.createElement("a");
+  a.href = url;
+  a.download = "projeto_licitar.json";
+  a.click();
+}
+
+function loadJSON(){
+  let input = document.createElement("input");
+  input.type = "file";
+  input.onchange = e=>{
+    let file = e.target.files[0];
+    let reader = new FileReader();
+    reader.onload = evt=>{
+      svg.innerHTML = evt.target.result;
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+/* ================================
+   EXPORTAR PNG
+================================ */
+function exportPNG(){
+  html2canvas(document.getElementById("canvasArea")).then(canvas=>{
+    let a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = "planta.png";
+    a.click();
+  });
+}
+</script>
+
+<!-- Lib para exportar PNG -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+</body>
+</html>
